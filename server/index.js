@@ -5,7 +5,8 @@ const cors = require("cors");
 const { initDb } = require("./db");
 const { router: authRouter } = require("./auth");
 const { router: matchesRouter } = require("./matches");
-const { startSimulator } = require("./simulator");
+const { router: predictionsRouter, scoreOvers } = require("./predictions");
+const { startSimulator, onBall } = require("./simulator");
 const { attachWebSocket } = require("./ws");
 
 const app = express();
@@ -18,10 +19,16 @@ app.get("/api/health", (req, res) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/matches", matchesRouter);
+app.use("/api/matches", predictionsRouter);
 
 const PORT = process.env.PORT || 4000;
 const server = http.createServer(app);
 attachWebSocket(server);
+
+// Har ball ke baad pending predictions score karo
+onBall((ball) => {
+  scoreOvers(ball.match_id).catch((e) => console.error("scoring error:", e.message));
+});
 
 initDb()
   .then(() => {

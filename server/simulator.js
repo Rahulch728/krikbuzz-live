@@ -114,6 +114,7 @@ async function tickOnce(matchId, force = false) {
         if (!finishedAt[matchId]) finishedAt[matchId] = Date.now();
         if (!force && Date.now() - finishedAt[matchId] < RESULT_PAUSE_MS) return null;
         await pool.query("DELETE FROM balls WHERE match_id = $1", [matchId]);
+                await pool.query("UPDATE matches SET round = round + 1 WHERE id = $1", [matchId]);
         finishedAt[matchId] = null;
         innings = 1;
         s = { runs: 0, wickets: 0, legal: 0, deliveries: 0 };
