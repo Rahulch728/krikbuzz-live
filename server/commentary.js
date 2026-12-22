@@ -35,17 +35,43 @@ function ensureTable() {
   return tableReady;
 }
 
-// AI na chale toh ye fallback commentary lagegi
+function pick(list, seed) {
+  return list[Math.abs(seed) % list.length];
+}
+
+// AI na chale ya ball zaroori na ho, toh ye backup commentary lagegi
 function templateText(b) {
-  if (b.wicket) return "OUT! " + b.bowler + " gets " + b.batter + ". Wicket!";
+  const s = b.seq;
+  if (b.wicket) return pick([
+    "OUT! " + b.bowler + " gets " + b.batter + ". Wicket!",
+    "Gone! " + b.batter + " has to walk back, " + b.bowler + " strikes.",
+  ], s);
   if (b.extra_type === "wide") return "Wide from " + b.bowler + ". One extra run.";
   if (b.extra_type === "noball") {
     return "No ball from " + b.bowler + "!" + (b.runs ? " " + b.runs + " off the bat too." : " One extra run.");
   }
-  if (b.runs === 6) return "SIX! " + b.batter + " sends it over the rope off " + b.bowler + ".";
-  if (b.runs === 4) return "FOUR! " + b.batter + " finds the boundary off " + b.bowler + ".";
-  if (b.runs === 0) return "Dot ball. " + b.bowler + " keeps " + b.batter + " quiet.";
-  return b.batter + " takes " + b.runs + " run" + (b.runs > 1 ? "s" : "") + ".";
+  if (b.runs === 6) return pick([
+    "SIX! " + b.batter + " sends it over the rope off " + b.bowler + ".",
+    "Massive hit! " + b.batter + " clears the boundary for six.",
+  ], s);
+  if (b.runs === 4) return pick([
+    "FOUR! " + b.batter + " finds the boundary off " + b.bowler + ".",
+    "Cracked away by " + b.batter + ", that races to the fence for four.",
+  ], s);
+  if (b.runs === 0) return pick([
+    "Dot ball. " + b.bowler + " keeps " + b.batter + " quiet.",
+    "Good line from " + b.bowler + ", no run.",
+    b.batter + " defends it solidly. No run.",
+  ], s);
+  return pick([
+    b.batter + " takes " + b.runs + " run" + (b.runs > 1 ? "s" : "") + ".",
+    "Worked away for " + b.runs + " by " + b.batter + ".",
+  ], s);
+}
+
+// AI sirf in balls par chalega
+function isImportant(b) {
+  return Boolean(b.wicket) || Boolean(b.extra_type) || b.runs >= 4;
 }
 
 async function scoreAfter(ball) {
@@ -75,8 +101,29 @@ function clean(text) {
   return String(text || "").replace(/["\n\r]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 220);
 }
 
+// ---- AI limits ----
+const DAILY_BUDGET = parseInt(process.env.AI_DAILY_BUDGET || "500", 10);
+const PER_MINUTE = 10;
 let aiBusy = false;
 let aiCooldownUntil = 0;
+let usedToday = 0;
+let usedDay = new Date().toISOString().slice(0, 10);
+let recentCalls = [];
+
+function aiAllowed() {
+  const now = Date.now();
+  const day = new Date().toISOString().slice(0, 10);
+  if (day !== usedDay) {
+    usedDay = day;
+    usedToday = 0;
+  }
+  recentCalls = recentCalls.filter((t) => now - t < 60000);
+  if (aiBusy) return false;
+  if (now < aiCooldownUntil) return false;
+  if (usedToday >= DAILY_BUDGET) return false;
+  if (recentCalls.length >= PER_MINUTE) return false;
+  return true;
+}
 
 async function handleBall(ball) {
   try {
@@ -84,8 +131,10 @@ async function handleBall(ball) {
     let text = "";
     let source = "template";
 
-    if (!aiBusy && Date.now() >= aiCooldownUntil) {
+    if (isImportant(ball) && aiAllowed()) {
       aiBusy = true;
+      usedToday++;
+      recentCalls.push(Date.now());
       try {
         const s = await scoreAfter(ball);
         const out = await askAI(
@@ -102,8 +151,11 @@ async function handleBall(ball) {
         text = clean(out);
         if (text) source = "ai";
       } catch (e) {
-        if (/ 429/.test(e.message)) aiCooldownUntil = Date.now() + 30000;
-        console.error("commentary AI failed:", e.message);
+        if (/ 429/.test(e.message)) {
+          const daily = /per day|RPD/i.test(e.message);
+          aiCooldownUntil = Date.now() + (daily ? 60 * 60 * 1000 : 30000);
+        }
+        console.error("commentary AI failed:", e.message.slice(0, 160));
       } finally {
         aiBusy = false;
       }

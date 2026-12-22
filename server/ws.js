@@ -2,6 +2,7 @@ const { WebSocketServer } = require("ws");
 const { pool } = require("./db");
 const { onBall } = require("./simulator");
 const { onChat } = require("./chat");
+const { onCommentary } = require("./commentary");
 
 function attachWebSocket(server) {
   const wss = new WebSocketServer({ server, path: "/ws" });
@@ -75,6 +76,15 @@ function attachWebSocket(server) {
       if (c.matchId !== message.match_id) continue;
       if (c.socket.readyState !== 1) continue;
       c.socket.send(JSON.stringify({ type: "chat", ...message }));
+    }
+  });
+
+  // 5) Every new AI commentary line goes to all fans of that match
+  onCommentary((item) => {
+    for (const c of clients) {
+      if (c.matchId !== item.match_id) continue;
+      if (c.socket.readyState !== 1) continue;
+      c.socket.send(JSON.stringify({ type: "commentary", ...item }));
     }
   });
 
