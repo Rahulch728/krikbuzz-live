@@ -1,6 +1,7 @@
 const { WebSocketServer } = require("ws");
 const { pool } = require("./db");
 const { onBall } = require("./simulator");
+const { onChat } = require("./chat");
 
 function attachWebSocket(server) {
   const wss = new WebSocketServer({ server, path: "/ws" });
@@ -65,6 +66,15 @@ function attachWebSocket(server) {
       if (c.matchId !== ball.match_id) continue;
       if (!c.ready) c.buffer.push(ball);
       else if (ball.seq > c.lastSeq) send(c, ball);
+    }
+  });
+
+  // 4) Every new chat message goes to all fans of that match
+  onChat((message) => {
+    for (const c of clients) {
+      if (c.matchId !== message.match_id) continue;
+      if (c.socket.readyState !== 1) continue;
+      c.socket.send(JSON.stringify({ type: "chat", ...message }));
     }
   });
 

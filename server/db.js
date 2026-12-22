@@ -76,6 +76,18 @@ async function initDb() {
     VALUES ('demo', 'Blue Tigers vs Red Hawks', 'Blue Tigers', 'Red Hawks')
     ON CONFLICT (id) DO NOTHING
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id SERIAL PRIMARY KEY,
+      match_id TEXT NOT NULL REFERENCES matches(id),
+      user_id INT NOT NULL REFERENCES users(id),
+      body TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT now()
+    )
+  `);
+  await pool.query(
+    "CREATE INDEX IF NOT EXISTS chat_match_id ON chat_messages (match_id, id)"
+  );
   console.log("Database ready");
 }
 

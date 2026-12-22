@@ -6,6 +6,7 @@ const { initDb } = require("./db");
 const { router: authRouter } = require("./auth");
 const { router: matchesRouter } = require("./matches");
 const { router: predictionsRouter, scoreOvers } = require("./predictions");
+const { router: chatRouter } = require("./chat");
 const { startSimulator, onBall } = require("./simulator");
 const { attachWebSocket } = require("./ws");
 
@@ -20,6 +21,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRouter);
 app.use("/api/matches", matchesRouter);
 app.use("/api/matches", predictionsRouter);
+app.use("/api/matches", chatRouter);
 
 const PORT = process.env.PORT || 4000;
 const server = http.createServer(app);
