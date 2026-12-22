@@ -7,6 +7,7 @@ const { router: authRouter } = require("./auth");
 const { router: matchesRouter } = require("./matches");
 const { router: predictionsRouter, scoreOvers } = require("./predictions");
 const { router: chatRouter } = require("./chat");
+const { router: commentaryRouter, handleBall } = require("./commentary");
 const { startSimulator, onBall } = require("./simulator");
 const { attachWebSocket } = require("./ws");
 
@@ -22,6 +23,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/matches", matchesRouter);
 app.use("/api/matches", predictionsRouter);
 app.use("/api/matches", chatRouter);
+app.use("/api/matches", commentaryRouter);
 
 const PORT = process.env.PORT || 4000;
 const server = http.createServer(app);
@@ -30,6 +32,11 @@ attachWebSocket(server);
 // Har ball ke baad pending predictions score karo
 onBall((ball) => {
   scoreOvers(ball.match_id).catch((e) => console.error("scoring error:", e.message));
+});
+
+// Har ball ke baad commentary banao (AI, fail ho toh template)
+onBall((ball) => {
+  handleBall(ball);
 });
 
 initDb()
