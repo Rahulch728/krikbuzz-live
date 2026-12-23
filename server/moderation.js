@@ -117,4 +117,4 @@ async function checkMessage(text) {
   return { ok: true };
 }
 
-module.exports = { checkMessage };
+module.exports = { checkMessage, wordFilter, normalize };

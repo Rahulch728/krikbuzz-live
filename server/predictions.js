@@ -155,4 +155,4 @@ router.get("/:id/leaderboard", async (req, res) => {
   }
 });
 
-module.exports = { router, scoreOvers };
+module.exports = { router, scoreOvers, bucketOf, pointsFor };
