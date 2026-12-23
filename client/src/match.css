@@ -1,0 +1,36 @@
+.live-badge {
+  font-size: 0.75rem; font-weight: 800; padding: 3px 10px; border-radius: 999px;
+  background: var(--danger); color: #fff; letter-spacing: 1px;
+}
+.live-badge.off { background: var(--card2); color: var(--muted); }
+
+.score-hero { display: flex; gap: 12px; flex-wrap: wrap; }
+.inn {
+  flex: 1; min-width: 150px; background: var(--card2);
+  border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+}
+.inn.active { border-color: var(--accent); }
+.inn .label { color: var(--muted); font-size: 0.85rem; }
+.inn .big { font-size: 2rem; font-weight: 800; line-height: 1.2; }
+
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip {
+  min-width: 36px; height: 36px; padding: 0 6px; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--card2); border: 1px solid var(--border); font-weight: 700;
+}
+.chip.four { background: #1d4ed8; border-color: #1d4ed8; }
+.chip.six { background: var(--accent); color: #04130a; border-color: var(--accent); }
+.chip.w { background: var(--danger); border-color: var(--danger); }
+.chip.extra { background: #a16207; border-color: #a16207; }
+
+.feed-item {
+  display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border);
+}
+.feed-item:last-child { border-bottom: 0; }
+.feed-meta { color: var(--muted); font-size: 0.8rem; min-width: 46px; }
+.feed-text { font-size: 0.95rem; }
+.badge {
+  font-size: 0.65rem; font-weight: 800; padding: 1px 6px; border-radius: 6px;
+  background: var(--accent2); color: #04131f; margin-left: 6px; vertical-align: middle;
+}
