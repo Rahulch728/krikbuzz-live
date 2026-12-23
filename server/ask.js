@@ -57,6 +57,7 @@ async function buildFacts(matchId) {
     return {
       text: "Match: " + match.name + ". No balls have been bowled yet in the current round.",
       summary: "No balls have been bowled yet.",
+      data: null,
     };
   }
 
@@ -139,7 +140,94 @@ async function buildFacts(matchId) {
   lines.push("Last balls (oldest first):");
   recent.rows.reverse().forEach((b) => lines.push("- " + describeBall(b)));
 
-  return { text: lines.join("\n"), summary: summaryParts.join(" ") };
+  return {
+    text: lines.join("\n"),
+    summary: summaryParts.join(" "),
+    data: {
+      innings: innings.rows,
+      batters: batters.rows,
+      bowlers: bowlers.rows,
+      wickets: wk.rows,
+      recent: recent.rows,
+    },
+  };
+}
+
+
+const REFUSAL = "I don't have that information in the match data.";
+const MODELS = (process.env.ASK_MODELS || "llama-3.3-70b-versatile,openai/gpt-oss-20b")
+  .split(",")
+  .map((m) => m.trim())
+  .filter(Boolean);
+
+// AI band ho to bhi: DB ke asli numbers se seedha jawab (kuch invent nahi hota)
+function answerFromData(question, d) {
+  const q = String(question || "").toLowerCase();
+
+  // Jo cheezein match data mein hoti hi nahi: seedha mana karo
+  if (
+    /man of the match|player of the match|mvp|predict|will win|who will|going to win|weather|toss|pitch|\bage\b|salary|born|ticket|price|injur|captain|coach|umpire|stadium|venue/.test(
+      q
+    )
+  ) {
+    return REFUSAL;
+  }
+  if (!d) return "No balls have been bowled yet in the current round.";
+
+  if (/top scor|most runs|highest scor|best bat|who scored|leading run|top bat/.test(q)) {
+    const b = d.batters.slice().sort((x, y) => y.runs - x.runs)[0];
+    if (!b) return REFUSAL;
+    return b.batter + " is the top scorer with " + b.runs + " runs off " + b.balls + " balls (innings " + b.innings + ").";
+  }
+
+  if (/most wicket|best bowl|top bowl|who took|wicket taker|wicket-taker|leading wicket/.test(q)) {
+    const b = d.bowlers.slice().sort((x, y) => y.wickets - x.wickets || x.conceded - y.conceded)[0];
+    if (!b) return REFUSAL;
+    return b.bowler + " has the most wickets: " + b.wickets + " for " + b.conceded + " runs (innings " + b.innings + ").";
+  }
+
+  if (/wicket|\bout\b|dismiss|fall/.test(q)) {
+    if (d.wickets.length === 0) return "No wickets have fallen yet.";
+    return (
+      d.wickets.length + " wicket(s) so far: " +
+      d.wickets.map((w) => w.batter + " (b " + w.bowler + ", innings " + w.innings + ")").join("; ") + "."
+    );
+  }
+
+  if (/run rate|\brr\b|economy/.test(q)) {
+    return d.innings
+      .map((i) => {
+        const o = i.legal / 6;
+        return "Innings " + i.innings + ": " + (o > 0 ? (i.runs / o).toFixed(2) : "0.00") + " runs per over.";
+      })
+      .join(" ");
+  }
+
+  if (/four|six|boundar/.test(q)) {
+    const f = d.batters.reduce((a, b) => a + b.fours, 0);
+    const s = d.batters.reduce((a, b) => a + b.sixes, 0);
+    return "So far there have been " + f + " fours and " + s + " sixes.";
+  }
+
+  if (/last ball|last over|recent|latest ball|last few|just happen/.test(q)) {
+    if (!d.recent.length) return REFUSAL;
+    return "Last balls: " + d.recent.map(describeBall).join("; ") + ".";
+  }
+
+  if (/target|need|require|chase/.test(q)) {
+    const first = d.innings.find((i) => i.innings === 1);
+    const second = d.innings.find((i) => i.innings === 2);
+    if (!first || !second) return "There is no target yet, the first innings is still on.";
+    return "Target is " + (first.runs + 1) + ". Innings 2 is " + second.runs + "/" + second.wickets + " after " + overs(second.legal) + " overs.";
+  }
+
+  if (/score|total|runs|how many|status|update/.test(q)) {
+    return d.innings
+      .map((i) => "Innings " + i.innings + ": " + i.runs + "/" + i.wickets + " in " + overs(i.legal) + " overs.")
+      .join(" ");
+  }
+
+  return REFUSAL;
 }
 
 const SYSTEM_PROMPT =
@@ -167,32 +255,32 @@ router.post("/:id/ask", requireAuth, async (req, res) => {
     const facts = await buildFacts(req.params.id);
     if (!facts) return res.status(404).json({ error: "match not found" });
 
-    try {
-      const out = await askAI(
-        [
-          { role: "system", content: SYSTEM_PROMPT },
-          {
-            role: "user",
-            content: "MATCH FACTS:\n" + facts.text + "\n\nQUESTION: " + question,
-          },
-        ],
-        { maxTokens: 500, temperature: 0.2, timeoutMs: 12000 }
-      );
-      const answer = String(out || "").replace(/\s+/g, " ").trim().slice(0, 600);
-      if (answer) return res.json({ answer, source: "ai" });
-    } catch (e) {
-      console.error("ask AI failed:", e.message.slice(0, 160));
+    // Pehle AI (alag-alag models ek ke baad ek), sab fail ho to rules se jawab
+    for (const model of MODELS) {
+      try {
+        const out = await askAI(
+          [
+            { role: "system", content: SYSTEM_PROMPT },
+            {
+              role: "user",
+              content: "MATCH FACTS:\n" + facts.text + "\n\nQUESTION: " + question,
+            },
+          ],
+          { maxTokens: 500, temperature: 0.2, timeoutMs: 8000, model }
+        );
+        const answer = String(out || "").replace(/\s+/g, " ").trim().slice(0, 600);
+        if (answer) return res.json({ answer, source: "ai" });
+      } catch (e) {
+        console.error("ask AI failed (" + model + "):", e.message.slice(0, 160));
+      }
     }
 
-    // AI chala nahi: jhooth nahi, seedha asli score do
-    res.json({
-      answer: "The AI is busy right now. Latest score: " + facts.summary,
-      source: "fallback",
-    });
+    // AI chala nahi: jhooth nahi, DB ke asli numbers se seedha jawab
+    res.json({ answer: answerFromData(question, facts.data), source: "rules" });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "server error" });
   }
 });
 
-module.exports = { router };
+module.exports = { router, answerFromData };
