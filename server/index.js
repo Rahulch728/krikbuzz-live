@@ -8,6 +8,7 @@ const { router: matchesRouter } = require("./matches");
 const { router: predictionsRouter, scoreOvers } = require("./predictions");
 const { router: chatRouter } = require("./chat");
 const { router: commentaryRouter, handleBall } = require("./commentary");
+const { router: askRouter } = require("./ask");
 const { startSimulator, onBall } = require("./simulator");
 const { attachWebSocket } = require("./ws");
 
@@ -24,6 +25,7 @@ app.use("/api/matches", matchesRouter);
 app.use("/api/matches", predictionsRouter);
 app.use("/api/matches", chatRouter);
 app.use("/api/matches", commentaryRouter);
+app.use("/api/matches", askRouter);
 
 const PORT = process.env.PORT || 4000;
 const server = http.createServer(app);
