@@ -1,9 +1,18 @@
 import { useEffect, useState } from "react";
 import { API, WS_URL } from "./api";
 
+// chat messages ko id se jodo, duplicate hatao, aakhri 100 rakho
+function mergeChat(prev, incoming) {
+  const map = new Map();
+  for (const m of prev) map.set(m.id, m);
+  for (const m of incoming) map.set(m.id, m);
+  return [...map.values()].sort((a, b) => a.id - b.id).slice(-100);
+}
+
 export function useLive(matchId) {
   const [balls, setBalls] = useState([]);
   const [commentary, setCommentary] = useState({});
+  const [chat, setChat] = useState([]);
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
@@ -22,6 +31,14 @@ export function useLive(matchId) {
           map[c.seq] = c;
         });
         setCommentary((prev) => ({ ...map, ...prev }));
+      })
+      .catch(() => {});
+
+    // purani chat ek baar le aao (aakhri 50)
+    fetch(API + "/api/matches/" + matchId + "/chat?since=0")
+      .then((r) => r.json())
+      .then((d) => {
+        setChat((prev) => mergeChat(prev, d.messages || []));
       })
       .catch(() => {});
 
@@ -51,6 +68,8 @@ export function useLive(matchId) {
           });
         } else if (m.type === "commentary") {
           setCommentary((prev) => ({ ...prev, [m.seq]: m }));
+        } else if (m.type === "chat") {
+          setChat((prev) => mergeChat(prev, [m]));
         }
       };
 
@@ -79,5 +98,5 @@ export function useLive(matchId) {
     };
   }, [matchId]);
 
-  return { balls, commentary, connected };
+  return { balls, commentary, chat, connected };
 }

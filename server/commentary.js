@@ -9,6 +9,12 @@ function onCommentary(fn) {
   listeners.push(fn);
 }
 
+// ws.js batata hai ki abhi kitne fans connected hain (0 ho toh AI budget bachate hain)
+let viewerCounter = () => 1;
+function setViewerCounter(fn) {
+  viewerCounter = fn;
+}
+
 let tableReady = null;
 function ensureTable() {
   if (!tableReady) {
@@ -39,7 +45,7 @@ function pick(list, seed) {
   return list[Math.abs(seed) % list.length];
 }
 
-// AI na chale ya ball zaroori na ho, toh ye backup commentary lagegi
+// AI na chale ya budget khatam ho, toh ye backup commentary lagegi
 function templateText(b) {
   const s = b.seq;
   if (b.wicket) return pick([
@@ -69,7 +75,7 @@ function templateText(b) {
   ], s);
 }
 
-// AI sirf in balls par chalega
+// Budget kam ho toh AI sirf in balls par
 function isImportant(b) {
   return Boolean(b.wicket) || Boolean(b.extra_type) || b.runs >= 4;
 }
@@ -81,7 +87,9 @@ async function scoreAfter(ball) {
      FROM balls WHERE match_id = $1 AND innings = $2 AND seq <= $3`,
     [ball.match_id, ball.innings, ball.seq]
   );
-  return r.rows[0];
+  const m = await pool.query("SELECT team_a, team_b FROM matches WHERE id = $1", [ball.match_id]);
+  const teams = m.rows[0] || {};
+  return { ...r.rows[0], battingTeam: ball.innings === 1 ? teams.team_a : teams.team_b };
 }
 
 function factsFor(b, s) {
@@ -89,11 +97,12 @@ function factsFor(b, s) {
   if (b.wicket) result = "WICKET, the batter is out";
   else if (b.extra_type === "wide") result = "a wide, 1 extra run";
   else if (b.extra_type === "noball") result = "a no ball, 1 extra run plus " + b.runs + " run(s) off the bat";
+  else if (b.runs === 0) result = "a dot ball, no run";
   else result = b.runs + " run(s) off the bat";
   return (
-    "Innings " + b.innings + ", over " + b.over_no + ". Bowler: " + b.bowler +
-    ". Batter: " + b.batter + ". Result: " + result +
-    ". Score after this ball: " + s.runs + "/" + s.wickets + "."
+    "Innings " + b.innings + ", over " + b.over_no + ". Batting team: " + (s.battingTeam || "unknown") +
+    ". Bowler: " + b.bowler + ". Batter: " + b.batter + ". Result: " + result +
+    ". Batting team total after this ball: " + s.runs + " runs for " + s.wickets + " wickets lost."
   );
 }
 
@@ -103,14 +112,14 @@ function clean(text) {
 
 // ---- AI limits ----
 const DAILY_BUDGET = parseInt(process.env.AI_DAILY_BUDGET || "500", 10);
-const PER_MINUTE = 10;
+const PER_MINUTE = 20; // har 3 second mein ek ball = 20 per minute
 let aiBusy = false;
 let aiCooldownUntil = 0;
 let usedToday = 0;
 let usedDay = new Date().toISOString().slice(0, 10);
 let recentCalls = [];
 
-function aiAllowed() {
+function aiAllowed(important) {
   const now = Date.now();
   const day = new Date().toISOString().slice(0, 10);
   if (day !== usedDay) {
@@ -118,9 +127,12 @@ function aiAllowed() {
     usedToday = 0;
   }
   recentCalls = recentCalls.filter((t) => now - t < 60000);
+  if (viewerCounter() === 0) return false; // koi dekh nahi raha
   if (aiBusy) return false;
   if (now < aiCooldownUntil) return false;
   if (usedToday >= DAILY_BUDGET) return false;
+  // budget ka 70% ho gaya toh sirf zaroori balls par AI
+  if (!important && usedToday >= DAILY_BUDGET * 0.7) return false;
   if (recentCalls.length >= PER_MINUTE) return false;
   return true;
 }
@@ -131,7 +143,7 @@ async function handleBall(ball) {
     let text = "";
     let source = "template";
 
-    if (isImportant(ball) && aiAllowed()) {
+    if (aiAllowed(isImportant(ball))) {
       aiBusy = true;
       usedToday++;
       recentCalls.push(Date.now());
@@ -142,17 +154,17 @@ async function handleBall(ball) {
             {
               role: "system",
               content:
-                "You are a lively cricket commentator. Write ONE short commentary line (max 20 words) about the ball described. Use ONLY the facts given. Never invent names, numbers, shot types or stats. No quotes, no emojis.",
+                "You are a lively cricket commentator. Write ONE short commentary line (max 20 words) about the ball described. Use ONLY the facts given. Never invent names, numbers, shot types or stats. If you mention the score, copy it exactly as given. No quotes, no emojis.",
             },
             { role: "user", content: factsFor(ball, s) },
           ],
-          { maxTokens: 300, temperature: 0.7, timeoutMs: 6000 }
+          { maxTokens: 250, temperature: 0.7, timeoutMs: 5000 }
         );
         text = clean(out);
         if (text) source = "ai";
       } catch (e) {
         if (/ 429/.test(e.message)) {
-          const daily = /per day|RPD/i.test(e.message);
+          const daily = /per day|RPD|TPD/i.test(e.message);
           aiCooldownUntil = Date.now() + (daily ? 60 * 60 * 1000 : 30000);
         }
         console.error("commentary AI failed:", e.message.slice(0, 160));
@@ -184,7 +196,7 @@ async function handleBall(ball) {
 router.get("/:id/commentary", async (req, res) => {
   const since = parseInt(req.query.since ?? "0", 10);
   if (Number.isNaN(since)) return res.status(400).json({ error: "since must be a number" });
-  try {
+    try {
     await ensureTable();
     const r = await pool.query(
       `SELECT c.seq, c.text, c.source
@@ -200,4 +212,4 @@ router.get("/:id/commentary", async (req, res) => {
   }
 });
 
-module.exports = { router, handleBall, onCommentary };
+module.exports = { router, handleBall, onCommentary, setViewerCounter };

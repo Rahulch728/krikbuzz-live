@@ -2,11 +2,14 @@ const { WebSocketServer } = require("ws");
 const { pool } = require("./db");
 const { onBall } = require("./simulator");
 const { onChat } = require("./chat");
-const { onCommentary } = require("./commentary");
+const { onCommentary, setViewerCounter } = require("./commentary");
 
 function attachWebSocket(server) {
   const wss = new WebSocketServer({ server, path: "/ws" });
   const clients = new Set();
+
+  // commentary.js ko batao ki abhi kitne fans connected hain
+  setViewerCounter(() => clients.size);
 
   function send(client, ball) {
     if (client.socket.readyState !== 1) return;

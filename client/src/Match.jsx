@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useLive } from "./useLive";
 import Predictions from "./Predictions";
+import Chat from "./Chat";
+import AskMatch from "./AskMatch";
 
 const MAX_BALLS = 30; // 5 over
 const MAX_WKTS = 10;
@@ -44,7 +46,7 @@ function summarize(balls, teamA, teamB) {
 }
 
 export default function Match({ matchId }) {
-  const { balls, commentary, connected } = useLive(matchId);
+  const { balls, commentary, chat, connected } = useLive(matchId);
   const [title, setTitle] = useState("Live match");
   const [teams, setTeams] = useState({ a: "Team A", b: "Team B" });
   const [prevMatch, setPrevMatch] = useState(null);
@@ -182,6 +184,10 @@ export default function Match({ matchId }) {
       )}
 
       <Predictions matchId={matchId} balls={balls} />
+
+      <Chat matchId={matchId} messages={chat} />
+
+      <AskMatch matchId={matchId} />
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Live commentary</h3>
