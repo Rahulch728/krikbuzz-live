@@ -1,1 +1,132 @@
-# krikbuzz-live
+# Krikbuzz Live
+
+A real-time cricket match centre with AI. Fans follow a live match ball by ball, predict overs, chat with other fans, and ask questions about the match.
+
+India AI Open, Round 2, Full Stack Developer track (Build level).
+
+## Live links
+
+- App: https://krikbuzz-live-blush.vercel.app
+- API: https://krikbuzz-live-djxd.onrender.com
+- Health check: https://krikbuzz-live-djxd.onrender.com/api/health
+
+The live match is `demo` (India vs Pakistan). A simulator plays one ball every 3 seconds, 5 overs per innings, 2 innings, and starts a new match as soon as one finishes. It never stops.
+
+## Test logins
+
+| Role  | Email                | Password                       |
+|-------|----------------------|--------------------------------|
+| Admin | rahch728@gmail.com   | Rahul@2027  |
+| Fan   | test@example.com     | 123456                         |
+
+The role is decided on the server. An account whose email equals the server's `ADMIN_EMAIL` becomes admin. The role is never read from the request body.
+
+## Features
+
+- **Auth and roles**: signup and login with hashed passwords (bcrypt) and JWT Bearer tokens. Admin-only endpoints are checked on the server.
+- **Live feed**: every ball has a sequence number (`seq`). The scoreboard shows runs, wickets, overs (only legal balls count) and run rate, plus target and required runs in the second innings.
+- **Realtime**: WebSocket `/ws?matchId=<id>&since=<seq>`. On reconnect with the last `seq`, the server replays the missed balls in order before sending new ones.
+- **Predictions**: predict the runs in an upcoming over (`0-5`, `6-10`, `11+`). Predictions lock once that over has started, one per fan per over. Exact bucket gives 10 points, a neighbouring bucket gives 3. The leaderboard is live.
+- **Fan chat**: realtime over WebSocket, rate limit of 5 messages per 10 seconds per user, 200 characters max.
+- **AI moderation**: a word filter runs first, then an AI check. Blocked messages return HTTP 422.
+- **AI commentary**: one line for every ball, generated from that ball's data only. It never blocks the live feed. If the AI is slow, busy or over budget, a template line is used instead.
+- **Ask the match**: answers questions from stored match data only. It does not invent numbers and refuses what the data cannot answer.
+
+## Tech stack
+
+- Backend: Node.js 22, Express 5, `ws`, PostgreSQL (Neon), `bcryptjs`, `jsonwebtoken`
+- Frontend: React + Vite
+- AI: Groq (OpenAI-compatible API)
+- Hosting: Render (API), Vercel (web), Neon (database), UptimeRobot (keeps the free API awake)
+
+## API
+
+| Method | Path | Notes |
+|--------|------|-------|
+| GET | `/api/health` | `{"status":"ok"}` |
+| POST | `/api/auth/signup` | `{email, password, name}` returns `{token, user}` |
+| POST | `/api/auth/login` | `{email, password}` returns `{token, user}` |
+| GET | `/api/matches` | list of matches with score |
+| GET | `/api/matches/:id/balls?since=<seq>` | `{"balls":[...]}` |
+| POST | `/api/matches/:id/predictions` | `{innings, over, bucket}` |
+| GET | `/api/matches/:id/leaderboard` | ranked fans |
+| POST | `/api/matches/:id/chat` | `{text}`, rate limited, moderated |
+| POST | `/api/matches/:id/ask` | `{question}` returns `{answer}` |
+| POST | `/api/matches/:id/simulate` | admin only |
+| WS | `/ws?matchId=<id>&since=<seq>` | every ball is `{"type":"ball","seq":N,...}` |
+
+Authenticated routes need the header `Authorization: Bearer <token>`.
+
+## Run locally
+
+You need Node.js 20 or newer and a PostgreSQL database (for example a free Neon database).
+
+```bash
+git clone https://github.com/Rahulch728/krikbuzz-live.git
+cd krikbuzz-live
+```
+
+Server:
+
+```bash
+cd server
+npm install
+```
+
+Create `server/.env`:
+
+```
+DATABASE_URL=postgres connection string
+JWT_SECRET=a long random string
+ADMIN_EMAIL=your admin email
+GROQ_API_KEY=your Groq key
+GROQ_MODEL=openai/gpt-oss-20b
+```
+
+Then run:
+
+```bash
+node index.js
+```
+
+The server listens on port 4000 and creates its tables on first start.
+
+Client (in a second terminal):
+
+```bash
+cd client
+npm install
+```
+
+Create `client/.env`:
+
+```
+VITE_API_URL=http://localhost:4000
+```
+
+Then run:
+
+```bash
+npm run dev
+```
+
+Open http://localhost:5173.
+
+## Environment variables
+
+| Name | Where | Purpose |
+|------|-------|---------|
+| `DATABASE_URL` | server | PostgreSQL connection string |
+| `JWT_SECRET` | server | signs login tokens |
+| `ADMIN_EMAIL` | server | this email becomes admin |
+| `GROQ_API_KEY` | server | AI features |
+| `GROQ_MODEL` | server | model for commentary and Q&A |
+| `MODERATION_MODEL` | server | optional, model for moderation |
+| `AI_DAILY_BUDGET` | server | max AI calls per day (default 500) |
+| `VITE_API_URL` | client | base URL of the API |
+
+Secrets are never committed. `.env` files are in `.gitignore`.
+
+## More
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the design, how reconnects work, how the AI is kept honest, and what breaks first at 100,000 fans.
