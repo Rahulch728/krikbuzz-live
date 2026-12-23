@@ -2,10 +2,19 @@ const { pool } = require("./db");
 
 const MAX_OVERS = 5;
 const MAX_WICKETS = 10;
-const RESULT_PAUSE_MS = 15000;
+// 0 = match khatam hote hi turant naya match (har 3 second mein ek ball chalti rahe)
+const RESULT_PAUSE_MS = 0;
 
-const BATTERS = ["Virat", "Rohit", "Shubham Gill", "KL Rahul", "Dinesh", "Rishabh", "Ishaan", "Iyer", "Suryakumar", "Abhishek", "Hardik"];
-const BOWLERS = ["Wasim Akram", "Waqar Younis", "Imran khan", "Sajid Khan", "Noman A"];
+// Innings 1: TEAM_A batting, TEAM_B bowling. Innings 2: ulta.
+// batters = batting order, bowlers = over ke hisaab se ghoomte hain
+const TEAM_A = {
+  batters: ["Virat", "Rohit", "Shubham Gill", "KL Rahul", "Dinesh", "Rishabh", "Ishaan", "Iyer", "Suryakumar", "Abhishek", "Hardik"],
+  bowlers: ["Bumrah", "Siraj", "Kuldeep", "Jadeja", "Arshdeep"],
+};
+const TEAM_B = {
+  batters: ["Babar Azam", "Rizwan", "Fakhar Zaman", "Shadab Khan", "Iftikhar", "Shaheen Afridi", "Haris Rauf", "Naseem Shah", "Imad Wasim", "Hasan Ali", "Usman"],
+  bowlers: ["Wasim Akram", "Waqar Younis", "Imran khan", "Sajid Khan", "Noman A"],
+};
 
 const listeners = [];
 function onBall(fn) {
@@ -55,13 +64,39 @@ function isDone(s, target) {
   );
 }
 
+// Ab tak ki balls dekhkar pata karo kaun strike par hai (batting order ka index)
+async function strikerIndex(matchId, innings) {
+  const r = await pool.query(
+    "SELECT runs, extra_type, wicket, ball_in_over FROM balls WHERE match_id = $1 AND innings = $2 ORDER BY seq",
+    [matchId, innings]
+  );
+  let striker = 0;
+  let nonStriker = 1;
+  let next = 2;
+  for (const b of r.rows) {
+    if (b.wicket) {
+      striker = next;
+      next += 1;
+    } else if (b.runs % 2 === 1) {
+      [striker, nonStriker] = [nonStriker, striker];
+    }
+    if (!b.extra_type && b.ball_in_over === 6) {
+      [striker, nonStriker] = [nonStriker, striker];
+    }
+  }
+  return striker;
+}
+
 async function getScore(matchId) {
   const m = await pool.query("SELECT * FROM matches WHERE id = $1", [matchId]);
   const match = m.rows[0];
   if (!match) return null;
+
+  const stats = {};
   const innings = [];
   for (const n of [1, 2]) {
     const s = await inningsStats(matchId, n);
+    stats[n] = s;
     if (n === 2 && s.deliveries === 0) continue;
     innings.push({
       innings: n,
@@ -72,6 +107,20 @@ async function getScore(matchId) {
       run_rate: s.legal ? Number(((s.runs * 6) / s.legal).toFixed(2)) : 0,
     });
   }
+
+  let status = "in_progress";
+  let result = null;
+  if (innings.length === 2 && isDone(stats[2], stats[1].runs)) {
+    status = "completed";
+    if (stats[2].runs > stats[1].runs) {
+      result = match.team_b + " won by " + (MAX_WICKETS - stats[2].wickets) + " wickets";
+    } else if (stats[2].runs < stats[1].runs) {
+      result = match.team_a + " won by " + (stats[1].runs - stats[2].runs) + " runs";
+    } else {
+      result = "Match tied";
+    }
+  }
+
   return {
     id: match.id,
     name: match.name,
@@ -79,6 +128,8 @@ async function getScore(matchId) {
     team_b: match.team_b,
     max_overs: MAX_OVERS,
     target: innings.length === 2 ? innings[0].runs + 1 : null,
+    status,
+    result,
     innings,
   };
 }
@@ -114,7 +165,7 @@ async function tickOnce(matchId, force = false) {
         if (!finishedAt[matchId]) finishedAt[matchId] = Date.now();
         if (!force && Date.now() - finishedAt[matchId] < RESULT_PAUSE_MS) return null;
         await pool.query("DELETE FROM balls WHERE match_id = $1", [matchId]);
-                await pool.query("UPDATE matches SET round = round + 1 WHERE id = $1", [matchId]);
+        await pool.query("UPDATE matches SET round = round + 1 WHERE id = $1", [matchId]);
         finishedAt[matchId] = null;
         innings = 1;
         s = { runs: 0, wickets: 0, legal: 0, deliveries: 0 };
@@ -126,8 +177,12 @@ async function tickOnce(matchId, force = false) {
     const overNo = Math.floor(s.legal / 6) + 1;
     const legalAfter = s.legal + (isLegal ? 1 : 0);
     const ballInOver = legalAfter - (overNo - 1) * 6;
-    const batter = BATTERS[Math.min(s.wickets, BATTERS.length - 1)];
-    const bowler = BOWLERS[(overNo - 1) % BOWLERS.length];
+
+    const batTeam = innings === 1 ? TEAM_A : TEAM_B;
+    const bowlTeam = innings === 1 ? TEAM_B : TEAM_A;
+    const idx = await strikerIndex(matchId, innings);
+    const batter = batTeam.batters[Math.min(idx, batTeam.batters.length - 1)];
+    const bowler = bowlTeam.bowlers[(overNo - 1) % bowlTeam.bowlers.length];
 
     const r = await pool.query(
       `INSERT INTO balls
