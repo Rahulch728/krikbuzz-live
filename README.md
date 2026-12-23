@@ -127,6 +127,34 @@ Open http://localhost:5173.
 
 Secrets are never committed. `.env` files are in `.gitignore`.
 
+## Tests
+
+Run these from the `server` folder.
+
+Unit tests (no server or database needed):
+
+```bash
+npm test
+```
+
+They cover prediction scoring, the chat word filter, and the auth and admin-role checks.
+
+Contract tests call a running server over HTTP and WebSocket. They check the API contract: health, signup and login, balls and `since` replay, predictions (one per over, locked overs), leaderboard, chat (422 for abuse, 429 for rate limit), "Ask the match", admin-only `/simulate`, and WebSocket replay after reconnect.
+
+Against the live API (Windows cmd):
+
+```bash
+set "BASE_URL=https://krikbuzz-live-djxd.onrender.com" && npm run test:contract
+```
+
+Against a local server (start it first with `node index.js`):
+
+```bash
+npm run test:contract
+```
+
+Each run creates fresh fan accounts, so it can be repeated.
+
 ## More
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the design, how reconnects work, how the AI is kept honest, and what breaks first at 100,000 fans.
