@@ -6,9 +6,11 @@ function supported() {
   return typeof window !== "undefined" && "Notification" in window;
 }
 
+// pehle se ON tha? (notification wale browser mein permission bhi honi chahiye)
 function readSaved() {
   try {
-    return localStorage.getItem(KEY) === "1" && supported() && Notification.permission === "granted";
+    if (localStorage.getItem(KEY) !== "1") return false;
+    return !supported() || Notification.permission === "granted";
   } catch {
     return false;
   }
@@ -80,10 +82,15 @@ export default function WicketAlerts({ balls }) {
       save("0");
       return;
     }
+
+    // iPhone Safari jaise browsers: notification nahi, par page ka banner chalega
     if (!supported()) {
-      setMsg("This browser does not support notifications.");
+      setEnabled(true);
+      save("1");
+      setMsg("Pop-up notifications are not available in this browser. You will see a banner on this page when a wicket falls.");
       return;
     }
+
     let perm = Notification.permission;
     if (perm === "default") perm = await Notification.requestPermission();
     if (perm !== "granted") {
