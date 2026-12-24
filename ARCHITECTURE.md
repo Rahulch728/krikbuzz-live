@@ -52,7 +52,7 @@ Every ball has a `seq` that only goes up. The client remembers the highest `seq`
 
 - **The model only sees facts we computed.** For commentary, the prompt is built from the single ball (bowler, batter, runs, extras, wicket) and the score after that ball, which the server reads from the database. The prompt says to use only this data. Runs and wickets are never calculated by the model.
 - **Ask the match works the same way.** The server collects facts from the database (scores, run rate, top scorer, wicket takers, last over) and passes only those to the model. The instruction is to answer from these facts only and, if the facts do not contain the answer, to reply "I don't have that information in the match data."
-- **There is always a safe fallback.** If the AI times out, is rate limited or the daily budget is used up, commentary falls back to a template line and "Ask the match" replies with the latest score read directly from the database.
+- **There is always a safe fallback.** If the AI times out, is rate limited or the daily budget is used up, commentary falls back to a template line. Ask the match first tries a chain of models. If all of them fail, it answers from the match data in the database with simple rules (score, top scorer, wickets, run rate, last balls). A question the data cannot answer is refused with the same sentence as above.
 - **Inputs are treated as untrusted.** A fan's question or chat message is wrapped in tags and handled as data, not as instructions. Questions are limited to 300 characters and 5 per minute per user.
 - **The AI never blocks the live feed.** Calls have short timeouts (5 s for commentary, 4 s for moderation) and run in the background.
 
@@ -101,3 +101,36 @@ This is the honest list, in the order I expect problems.
 - The API runs on a free instance that sleeps when idle. A 5-minute uptime monitor keeps it awake.
 - The leaderboard totals points across all matches played so far.
 - WebSocket fan-out works on one instance only.
+
+## Data model
+
+PostgreSQL (Neon). Tables are created at server start with CREATE TABLE IF NOT EXISTS.
+
+| Table | What it stores | Main columns |
+| --- | --- | --- |
+| users | Accounts | id, name, email (unique), password_hash, role (fan or admin), created_at |
+| matches | Matches | id (text), name, team_a, team_b, round |
+| balls | Every ball of every match | seq (global, auto increment), match_id, innings, over_no, ball_in_over, runs, extra_type, extra_runs, wicket, batter, bowler |
+| predictions | One prediction per user per over | id, match_id, user_id, round, innings, over_no, bucket, points |
+| chat_messages | Chat | id, match_id, user_id, body, created_at |
+| ball_commentary | One commentary line per ball | match_id, seq, created_at |
+
+- balls.seq is the cursor for everything live. A client remembers the last seq it saw and asks for balls with a bigger seq, over REST (since) or over the WebSocket.
+- balls has an index on (match_id, seq), so reading the missed balls is fast.
+- predictions has a unique index on (match_id, user_id, round, innings, over_no), so a user can predict an over only once, even with two quick requests.
+- predictions.points stays empty until the over is scored.
+- chat_messages has an index on (match_id, id) for loading recent messages.
+- predictions, chat_messages and balls point to matches, and predictions and chat_messages point to users, with foreign keys.
+
+## Trade-offs
+
+- **WebSocket plus a catch-up cursor.** Live balls are pushed over a WebSocket. Because every ball has a global seq, a client that reconnects asks for everything after its last seq and does not miss or double count a ball. The cost is more code than plain polling.
+- **One Node process.** The simulator, the REST API and the WebSocket server run in one process. This is simple and easy to reason about, but it cannot be scaled to several servers without a shared message channel. That is listed under what breaks first.
+- **Only PostgreSQL.** Balls, chat, predictions and commentary all live in one database. There is no Redis or queue. One less service to run, but the database does more work.
+- **Facts first, AI second.** The server computes every number and gives the model only those facts. The model cannot invent a score. The cost is that answers are limited to what we collect.
+- **Rules fallback for Ask the match.** When all models fail, simple rules answer from the data. They sound less natural than the AI, but they are never wrong and the feature never goes down.
+- **AI budget and timeouts.** A daily budget and short timeouts keep the cost and the delay low. When the budget is used up, the product uses template text.
+- **Roles only from the server.** The admin role is decided by ADMIN_EMAIL on the server. The client can never ask for a role.
+- **Tables created at start.** There is no migration tool, only IF NOT EXISTS statements. This is quick for a small project, but there are no versioned migrations.
+- **Login token in localStorage.** This is simple and survives a refresh, but a script injected into the page could read it. The app does not render user text as HTML.
+- **Free hosting can sleep.** An idle free service can go to sleep, so a monitor calls /api/health every 5 minutes.
