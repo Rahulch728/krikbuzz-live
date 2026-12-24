@@ -5,6 +5,7 @@ import { useLive } from "./useLive";
 import Predictions from "./Predictions";
 import Chat from "./Chat";
 import AskMatch from "./AskMatch";
+import WicketAlerts from "./WicketAlerts";
 
 const MAX_BALLS = 30; // 5 over
 const MAX_WKTS = 10;
@@ -182,6 +183,8 @@ export default function Match({ matchId }) {
           </div>
         </div>
       )}
+
+      <WicketAlerts balls={balls} />
 
       <Predictions matchId={matchId} balls={balls} />
 
