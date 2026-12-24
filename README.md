@@ -31,6 +31,9 @@ The role is decided on the server. An account whose email equals the server's `A
 - **AI moderation**: a word filter runs first, then an AI check. Blocked messages return HTTP 422.
 - **AI commentary**: one line for every ball, generated from that ball's data only. It never blocks the live feed. If the AI is slow, busy or over budget, a template line is used instead.
 - **Ask the match**: answers questions from stored match data only. It does not invent numbers and refuses what the data cannot answer.
+- **Ask the match fallback:** if the AI models are busy or rate limited, the answer is built from match data in the database (score, top scorer, wickets, run rate, last balls). Questions the data cannot answer are refused.
+- **Voice Ask (bonus):** you can speak your question to Ask the match using the browser speech recognition.
+- **Wicket alerts (bonus):** a browser notification when a wicket falls, with an on-page banner for browsers that do not support notifications.
 
 ## Tech stack
 
@@ -158,3 +161,40 @@ Each run creates fresh fan accounts, so it can be repeated.
 ## More
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the design, how reconnects work, how the AI is kept honest, and what breaks first at 100,000 fans.
+
+## Environment files
+
+Copy the example files and fill in your own values. The real .env files are never committed.
+
+- server/.env.example -> server/.env (DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, GROQ_API_KEY, GROQ_MODEL)
+- client/.env.example -> client/.env (VITE_API_URL)
+
+## Feature status
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Auth (signup, login, Bearer token) | Done | Role comes from the server only (ADMIN_EMAIL) |
+| Live match feed | Done | GET /api/matches and GET /api/matches/:id/balls?since= |
+| Realtime over WebSocket | Done | /ws?matchId=&since= replays missed balls by seq |
+| Predictions and leaderboard | Done | 10 points exact, 3 points adjacent range |
+| Live chat | Done | 5 messages per 10 seconds, AI moderation returns 422 |
+| AI commentary | Done | Falls back safely when the AI is unavailable |
+| Ask the match | Done | Model chain, then answers from match data, refuses unknowns |
+| Voice Ask (bonus) | Done | Browser speech recognition |
+| Wicket alerts (bonus) | Done | Notification plus on-page banner |
+| Admin simulate | Done | Admin only |
+| Tests | Done | 12 unit tests and 29 contract tests |
+
+## AI usage log
+
+### AI inside the product
+
+- Live commentary, Ask the match and chat moderation use Groq models through an OpenAI compatible API.
+- A daily budget (AI_DAILY_BUDGET) limits AI calls.
+- When a model fails or is rate limited, Ask the match tries the next model and then answers from the match data in the database. Nothing is invented.
+
+### AI used while building
+
+- I used Claude (Anthropic) as an assistant while building: to explain concepts step by step, to help debug errors from logs and terminal output, and to help write this README and ARCHITECTURE.md.
+- Code suggested by Claude was run, tested and checked by me (unit tests and contract tests against the live server) before I committed it.
+- Secrets stay in .env files that are git ignored. I checked the git history and it has no secrets.
